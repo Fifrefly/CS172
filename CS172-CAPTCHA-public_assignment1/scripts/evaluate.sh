@@ -13,7 +13,7 @@ Usage:
 
 Examples:
   scripts/evaluate.sh \
-    --exp-dir outputs/captcha100k-resnet18-aug \
+    --exp-dir outputs/final \
     --data data/test/test4
 
   scripts/evaluate.sh \

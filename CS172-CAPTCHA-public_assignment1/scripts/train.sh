@@ -8,10 +8,11 @@
 # Examples:
 #   scripts/train.sh final 42                  # final model (100k images, ResNet-18)
 #   scripts/train.sh size 42 43 44             # training-set-size sweep, three seeds
-#   scripts/train.sh bsx 42                    # batch-size sweep (runs back to back, same GPU)
+#   scripts/train.sh batch 42                  # batch-size sweep (runs back to back, same GPU)
 #
-# Every run is written to outputs/NAME/<timestamp>-<id>/ (config.json, metrics.json,
+# Every run is written to outputs/NAME/seed<seed>/ (config.json, metrics.json,
 # checkpoints/best.pt, evaluation.json), so several seeds of one experiment share outputs/NAME/.
+# Delete outputs/NAME/seed<seed>/ before re-running an experiment.
 # Environment variables: OUTPUT_ROOT (default outputs), PYTHON (default python),
 # TRAIN_DATA, VAL_DATA, TEST_ROOT, EPOCHS, WORKERS.
 
@@ -34,45 +35,45 @@ BASE=(--model resnet18 --batch-size 64 --learning-rate 0.001 --weight-decay 0.00
 # NAME -> extra train.py arguments (later arguments override BASE).
 declare -A ARGS=(
   # final model and training-set size (6.1)
-  [captcha100k-resnet18-aug]="--num-images 100000"
+  [final]="--num-images 100000"
   [size-50000]="--num-images 50000"
   [size-20000]="--num-images 20000"
-  [baseline-10k]="--num-images 10000"
+  [baseline]="--num-images 10000"
   [size-5000]="--num-images 5000"
   [size-2000]="--num-images 2000"
   [size-1000]="--num-images 1000"
   # augmentation (6.2), weight decay (6.3)
-  [noaug-10k]="--num-images 10000"  # also drops --augment, see run_one
+  [no-augmentation]="--num-images 10000"  # also drops --augment, see run_one
   [wd-0]="--num-images 10000 --weight-decay 0"
-  [wd-0.01]="--num-images 10000 --weight-decay 0.01"
-  [wd-0.1]="--num-images 10000 --weight-decay 0.1"
+  [wd-1e-2]="--num-images 10000 --weight-decay 0.01"
+  [wd-1e-1]="--num-images 10000 --weight-decay 0.1"
   # batch size (6.4); the five runs of one seed must share a GPU, so they form one group
-  [bsx16-10k]="--num-images 10000 --batch-size 16"
-  [bsx32-10k]="--num-images 10000 --batch-size 32"
-  [bsx64-10k]="--num-images 10000 --batch-size 64"
-  [bsx128-10k]="--num-images 10000 --batch-size 128"
-  [bsx256-10k]="--num-images 10000 --batch-size 256"
+  [batch-16]="--num-images 10000 --batch-size 16"
+  [batch-32]="--num-images 10000 --batch-size 32"
+  [batch-64]="--num-images 10000 --batch-size 64"
+  [batch-128]="--num-images 10000 --batch-size 128"
+  [batch-256]="--num-images 10000 --batch-size 256"
   # learning rate (6.5)
-  [lr-0.0001]="--num-images 10000 --learning-rate 0.0001"
-  [lr-0.0003]="--num-images 10000 --learning-rate 0.0003"
-  [lr-0.003]="--num-images 10000 --learning-rate 0.003"
-  [lr-0.01]="--num-images 10000 --learning-rate 0.01"
+  [lr-1e-4]="--num-images 10000 --learning-rate 0.0001"
+  [lr-3e-4]="--num-images 10000 --learning-rate 0.0003"
+  [lr-3e-3]="--num-images 10000 --learning-rate 0.003"
+  [lr-1e-2]="--num-images 10000 --learning-rate 0.01"
   # backbone (6.6) and global average pooling (6.7)
-  [resnet34-10k]="--num-images 10000 --model resnet34"
-  [captcha18-10k]="--num-images 10000 --model captcha_resnet18"
-  [captcha34-10k]="--num-images 10000 --model captcha_resnet34"
+  [resnet34]="--num-images 10000 --model resnet34"
+  [flatten-18]="--num-images 10000 --model captcha_resnet18"
+  [flatten-34]="--num-images 10000 --model captcha_resnet34"
 )
 
 declare -A GROUPS_=(
-  [final]="captcha100k-resnet18-aug"
-  [size]="size-50000 size-20000 baseline-10k size-5000 size-2000 size-1000"
-  [ablate]="noaug-10k wd-0 wd-0.01 wd-0.1 lr-0.0001 lr-0.0003 lr-0.003 lr-0.01 resnet34-10k captcha18-10k captcha34-10k"
-  [bsx]="bsx16-10k bsx32-10k bsx64-10k bsx128-10k bsx256-10k"
+  [final]="final"
+  [size]="size-50000 size-20000 baseline size-5000 size-2000 size-1000"
+  [ablate]="no-augmentation wd-0 wd-1e-2 wd-1e-1 lr-1e-4 lr-3e-4 lr-3e-3 lr-1e-2 resnet34 flatten-18 flatten-34"
+  [batch]="batch-16 batch-32 batch-64 batch-128 batch-256"
 )
 
 list() {
   echo "groups:"
-  for group in final size ablate bsx; do echo "  $group: ${GROUPS_[$group]}"; done
+  for group in final size ablate batch; do echo "  $group: ${GROUPS_[$group]}"; done
 }
 
 run_one() {
@@ -84,12 +85,12 @@ run_one() {
   local -a base=()
   local arg
   for arg in "${BASE[@]}"; do
-    [[ $name == noaug-10k && $arg == --augment ]] || base+=("$arg")
+    [[ $name == no-augmentation && $arg == --augment ]] || base+=("$arg")
   done
 
   echo "== $name (seed $seed) on $(hostname)"
   "$PYTHON" scripts/train.py \
-    --output-dir "$OUTPUT_ROOT/$name" \
+    --output-dir "$OUTPUT_ROOT/$name" --run-id "seed$seed" \
     --data-dir "$TRAIN_DATA" --val-data-dir "$VAL_DATA" \
     --epochs "$EPOCHS" --workers "$WORKERS" --seed "$seed" --tensorboard \
     "${base[@]}" "${extra[@]}"

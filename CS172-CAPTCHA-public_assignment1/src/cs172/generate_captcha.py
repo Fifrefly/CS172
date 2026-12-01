@@ -44,15 +44,14 @@ def generate_captcha(
             digit_img = digit_img.rotate(angle, expand=True)
         tiles.append(digit_img)
 
-    # 水平位置：把剩余空白随机分成 num_digits+1 段（左边距、数字间隙、右边距），
-    # 因此数字可以挤在一起，也可以相隔很远，但保持从左到右的顺序且互不重叠
+    # 水平位置上, 把剩余空白随机分成 num_digits+1 段(左边距、数字间隙、右边距), 数字之间的间隙至少为 min_digit_gap确保不会重叠。间距随机处理是为了确保模型不会学到固定的间距规律
     widths = [tile.size[0] for tile in tiles]
     slack = max(0, (width - 2 * pad_x) - sum(widths) - (num_digits - 1) * min_digit_gap)
     offsets = sorted(rng.uniform(0, slack) for _ in range(num_digits))
     x = pad_x
     for tile, offset in zip(tiles, offsets):
         w, h = tile.size
-        # 竖直位置：下边界可贴近底部边框，与测试图一致（测试图数字整体偏下）
+        # 竖直位置
         y_min = pad_y
         y_max = height - border_width - 1 - h
         y = rng.randint(y_min, max(y_min, y_max))

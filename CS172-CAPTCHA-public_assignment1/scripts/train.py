@@ -25,6 +25,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--num-images", type=int, help="optional limit on number of training images to use")
     parser.add_argument("--val-data-dir", help="optional directory or ZIP containing validation images")
     parser.add_argument("--output-dir", default="outputs", help="experiment directory")
+    parser.add_argument("--run-id", help="run directory name inside --output-dir (default: timestamp-id)")
     parser.add_argument("--model", choices=MODELS, default="resnet18")
     parser.add_argument("--image-size", nargs=2, type=int, metavar=("HEIGHT", "WIDTH"), default=(80, 260))
     parser.add_argument("--epochs", type=int, default=20)
@@ -49,9 +50,12 @@ def set_seed(seed: int) -> None:
 
 def create_run_dir(args: argparse.Namespace) -> str:
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    run_id = f"{timestamp}-{uuid4().hex[:8]}"
+    run_id = args.run_id or f"{timestamp}-{uuid4().hex[:8]}"
     run_dir = os.path.abspath(os.path.join(args.output_dir, run_id))
-    os.makedirs(run_dir, exist_ok=False)
+    try:
+        os.makedirs(run_dir, exist_ok=False)
+    except FileExistsError:
+        raise SystemExit(f"run directory already exists: {run_dir}")
 
     config = vars(args).copy()
     config["run_id"] = run_id

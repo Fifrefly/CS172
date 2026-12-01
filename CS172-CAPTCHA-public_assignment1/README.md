@@ -1,6 +1,6 @@
 # CS172 CAPTCHA 识别
 
-用 ResNet 一次预测 5 位数字验证码。数据由 `src/cs172/generate_captcha.py` 随机生成，模型输出形状为 `[batch, 10, 5]` 的 logits，损失为 5 个位置交叉熵之和。分析与消融结果见 `main.ipynb`。
+用 ResNet 一次预测 5 位数字验证码。数据由 `src/cs172/generate_captcha.py` 随机生成，模型输出形状为 `[batch, 10, 5]` 的 logits，损失为 5 个位置交叉熵的平均值。分析与消融结果见 `main.ipynb`。
 
 ## 目录结构
 
@@ -15,9 +15,8 @@ scripts/
   evaluate.py           在一个或多个数据集上评测 checkpoint
   evaluate.sh           批量评测某个实验目录下的所有 run
   train.sh              本 notebook 用到的全部实验（训练 + 评测）
-  slurm/                集群脚本：job.sbatch、gen_data.sbatch、submit.sh
 data/                   training100k.zip、validation.zip、test/test0..test4（不随代码提交）
-outputs/<实验名>/<run>/ config.json、metrics.json、checkpoints/best.pt、evaluation.json、tensorboard/
+outputs/<实验名>/seed<seed>/  config.json、metrics.json、checkpoints/best.pt、evaluation.json
 ```
 
 ## 环境
@@ -53,14 +52,14 @@ python scripts/generate_data.py data/validation.zip   -n 5000   --zip --seed 100
 | `--border-width` | 2 | 边框宽度 |
 | `--seed` | 0 | 基础随机种子 |
 
-**数字布局。** 测试图里数字的横向位置是自由的：先把剩余宽度随机分成左边距、4 个间隙、右边距，数字按从左到右的顺序排列、互不重叠，可以挤在一起也可以相距很远；整体偏下，下沿可以贴近底部边框。生成器按此布局摆放（若把数字固定在 5 个等宽槽里，模型会学到"第 k 个输出对应第 k 个槽"，在测试图上整图准确率只有约 70%）。
+**数字布局。** 测试图里数字的横向位置是自由的：先把剩余宽度随机分成左边距、4 个间隙、右边距，数字按从左到右的顺序排列、互不重叠，可以挤在一起也可以相距很远；整体偏下，下沿可以贴近底部边框。生成器按此布局摆放。
 
 ## 2. 训练：`scripts/train.py`
 
 ```bash
 python scripts/train.py \
   --data-dir data/training100k.zip --val-data-dir data/validation.zip \
-  --output-dir outputs/my-exp --model resnet18 --epochs 20 --batch-size 64 \
+  --output-dir outputs/my-exp --run-id seed42 --model resnet18 --epochs 20 --batch-size 64 \
   --learning-rate 1e-3 --weight-decay 1e-4 --augment --seed 42 --tensorboard
 ```
 
@@ -69,7 +68,8 @@ python scripts/train.py \
 | `--data-dir` | `data/training` | 训练集目录或 zip |
 | `--val-data-dir` | 无 | 验证集目录或 zip；每个 epoch 评估一次，按验证整图准确率保存 `best.pt` |
 | `--num-images` | 全部 | 只用训练集中随机（由 `--seed` 决定）选出的前 N 张 |
-| `--output-dir` | `outputs` | 实验目录；每次运行新建 `<时间戳>-<id>/` 子目录，多个 seed 互不覆盖 |
+| `--output-dir` | `outputs` | 实验目录；每次运行写入一个 `<run-id>/` 子目录 |
+| `--run-id` | 时间戳-id | 输出子目录名；`scripts/train.sh` 固定使用 `seed<seed>` |
 | `--model` | `resnet18` | `resnet18`、`resnet34`（TorchVision + GAP）、`captcha_resnet18`、`captcha_resnet34`（无 GAP，保留空间信息） |
 | `--image-size H W` | 80 260 | 输入尺寸（图片会 resize 到该尺寸） |
 | `--epochs` | 20 | 训练轮数，学习率按 epoch 做余弦退火到 0 |
@@ -90,7 +90,7 @@ python scripts/train.py \
 ## 3. 评测：`scripts/evaluate.py` / `scripts/evaluate.sh`
 
 ```bash
-python scripts/evaluate.py --checkpoint outputs/my-exp/<run>/checkpoints/best.pt \
+python scripts/evaluate.py --checkpoint outputs/my-exp/seed42/checkpoints/best.pt \
   --data data/test/test0 data/test/test1 data/test/test2 data/test/test3 data/test/test4
 
 scripts/evaluate.sh --exp-dir outputs/my-exp --data data/test/test0 data/test/test1 data/test/test2 data/test/test3 data/test/test4
@@ -107,21 +107,21 @@ scripts/train.sh list                 # 列出实验名和分组
 scripts/train.sh final 42             # 最终模型（10 万张、ResNet-18、增强）
 scripts/train.sh size 42 43 44        # 训练集大小 1k / 2k / 5k / 10k / 20k / 50k
 scripts/train.sh ablate 42 43 44      # 增强、weight decay、学习率、骨干、有无 GAP
-scripts/train.sh bsx 42 43 44         # batch size 16/32/64/128/256（同一 GPU 上顺序运行，耗时可比）
+scripts/train.sh batch 42 43 44       # batch size 16/32/64/128/256（同一 GPU 上顺序运行，耗时可比）
 ```
 
-每个实验训练完会自动在 5 个测试集上评测。基线为 ResNet-18、batch 64、学习率 1e-3、weight decay 1e-4、增强、20 epoch；每个实验只改变一个因素，seed 为 42、43、44。可用环境变量 `OUTPUT_ROOT`、`TRAIN_DATA`、`VAL_DATA`、`EPOCHS`、`WORKERS`、`PYTHON` 调整。
-
-### 在 Slurm 集群上运行
-
-```bash
-sbatch scripts/slurm/gen_data.sbatch                 # 生成数据（CPU 作业）
-scripts/slurm/submit.sh "final 42"                   # 提交一个 GPU 作业
-scripts/slurm/submit.sh "size 42" "ablate 42" "bsx 42" "size 43" "ablate 43" "bsx 43"
-```
-
-`submit.sh` 按 A40（`hexm`）→ L40（`hexm_l40`）→ RTX 2080 Ti（`normal`）的顺序选择当前有空闲 GPU 的类型，并保证同时排队/运行的作业不超过 `MAX_JOBS`（默认 6）。日志写入 `slurm_logs/`。
+每个实验训练完会自动在 5 个测试集上评测。基线为 ResNet-18、batch 64、学习率 1e-3、weight decay 1e-4、增强、20 epoch；每个实验只改变一个因素，seed 为 42、43、44。结果写入 `outputs/<实验名>/seed<seed>/`；重跑前先删除该目录（`train.py` 不会覆盖已有 run）。可用环境变量 `OUTPUT_ROOT`、`TRAIN_DATA`、`VAL_DATA`、`EPOCHS`、`WORKERS`、`PYTHON` 调整。
 
 ## 5. Notebook
 
 `main.ipynb` 用上面的数据与 `outputs/` 中保存的 `config.json`、`metrics.json`、`evaluation.json` 生成全部图表，不会重新训练模型。运行前确认 `data/` 与 `outputs/` 就位，用 `learning` kernel 从上到下 Run All。
+
+提交的压缩包不含 `data/` 和模型权重（`outputs/**/checkpoints/`），只保留各次实验的 `config.json`、`metrics.json`、`evaluation.json`。重新运行 notebook 前需要先按第 1 节生成数据，并用 `scripts/train.sh final 42` 重新训练得到 `outputs/final/seed42/checkpoints/best.pt`（第 5、6.8 节会加载它）。
+
+
+## 本次提交说明（按助教最新通知）
+
+- 截止时间：2026 年 11 月 10 日 23:59 前。
+- `main.pdf` 包含 notebook 的代码与执行输出，提交至 Blackboard。
+- 本次 epan 提交代码压缩包 `赵文博-2024533114.zip`，包含 notebook、源代码、说明和轻量实验日志；不含 `data/` 和模型 checkpoint。助教已将模型调整为后续单独提交。
+- 本地保留 `outputs/final/seed42/checkpoints/best.pt`，等待后续模型提交通知。当前代码包中的 notebook 已保存输出；重新执行评测与预测可视化时仍需要这个 checkpoint 以及对应数据。

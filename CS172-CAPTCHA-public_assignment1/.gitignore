@@ -1,46 +1,23 @@
-# compilation and distribution
-__pycache__
-_ext
-*.pyc
+# Python
+__pycache__/
+*.py[cod]
 *.so
 build/
 dist/
 *.egg-info/
+.venv/
 
-# ipython/jupyter notebooks
-# *.ipynb
-**/.ipynb_checkpoints/
-
-# virtual environments
-.venv
-
-# Editor temporaries
-*.swn
-*.swo
-*.swp
+# Jupyter, editors, OS
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.DS_Store
 *~
 
-# MacOS
-*.DS_Store
-
-# IDE
-.idea
-.vscode
-
-# Data
+# Data: keep only the test sets
 /data/*
 !/data/test/
 
-# Training outputs: keep config/metrics/evaluation json, drop checkpoints and tensorboard
+# Outputs: keep the small JSON metadata, drop weights and TensorBoard logs
 /outputs/**/checkpoints/
 /outputs/**/tensorboard/
-
-# Excluded from the student release
-/src/
-/data/test_alphabet/
-/[Rr][Ee][Aa][Dd][Mm][Ee].[Mm][Dd]
-
-# Archived results from before the generator fix
-/_old_*/
-/slurm_logs/
-!/README.md
